@@ -19,6 +19,14 @@ DISTRUSTED_E_TUGRA_ROOTS = {
         "E-Tugra Global Root CA ECC v3",
 }
 
+# CVE-2024-39689: GLOBALTRUST root certificates were removed from the Mozilla
+# trust store following compliance concerns with the CA's operations.
+# SHA-256 fingerprints of the DER-encoded certificates.
+DISTRUSTED_GLOBALTRUST_ROOTS = {
+    "9a296a5182d1d451a2e37f439b74daafa267523329f90f9a0d2007c334e23c9a":
+        "GLOBALTRUST 2020",
+}
+
 _PEM_RE = re.compile(
     r"-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----", re.DOTALL
 )
@@ -66,3 +74,29 @@ class TestCertifi(unittest.TestCase):
             for fp in fingerprints & set(DISTRUSTED_E_TUGRA_ROOTS)
         )
         assert not found, "SSL context trusts e-Tugra roots: %s" % found
+
+    def test_globaltrust_roots_not_in_bundle(self) -> None:
+        content = certifi.contents()
+        blocks = _PEM_RE.findall(content)
+        assert blocks
+        fingerprints = {
+            _sha256(base64.b64decode("".join(block.split())))
+            for block in blocks
+        }
+        found = sorted(
+            DISTRUSTED_GLOBALTRUST_ROOTS[fp]
+            for fp in fingerprints & set(DISTRUSTED_GLOBALTRUST_ROOTS)
+        )
+        assert not found, "distrusted GLOBALTRUST roots present: %s" % found
+        assert "GLOBALTRUST" not in content
+
+    def test_globaltrust_roots_not_trusted_by_ssl_context(self) -> None:
+        context = ssl.create_default_context(cafile=certifi.where())
+        ca_certs = context.get_ca_certs(binary_form=True)
+        assert ca_certs
+        fingerprints = {_sha256(der) for der in ca_certs}
+        found = sorted(
+            DISTRUSTED_GLOBALTRUST_ROOTS[fp]
+            for fp in fingerprints & set(DISTRUSTED_GLOBALTRUST_ROOTS)
+        )
+        assert not found, "SSL context trusts GLOBALTRUST roots: %s" % found
